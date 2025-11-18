@@ -28,7 +28,16 @@ uart:
     number: 18
     inverted: true
 
+panasonic_whispergreen:
+  id: whispergreen_bus
+  uart_id: whispergreen_uart
+
 fan:
   - platform: panasonic_whispergreen
-    name: "Panasonic WhisperGreen"
-    uart_id: whispergreen_uart
+    name: "Panasonic WhisperGreen Fan"
+    panasonic_whispergreen_id: whispergreen_bus
+
+light:
+  - platform: panasonic_whispergreen
+    name: "Panasonic WhisperGreen Light"
+    panasonic_whispergreen_id: whispergreen_bus

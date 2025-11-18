@@ -1,19 +1,17 @@
 #include "panasonic_whispergreen.h"
 
-#include "esphome/core/log.h"
 #include "esphome/core/hal.h"
+#include "esphome/core/log.h"
 
-#include <algorithm>
 #include <array>
 #include <cctype>
 #include <cstdio>
-#include <optional>
 #include <string>
 
 namespace esphome {
 namespace panasonic_whispergreen {
 
-static const char *const TAG = "panasonic_whispergreen.fan";
+static const char *const TAG = "panasonic_whispergreen";
 
 namespace {
 
@@ -24,15 +22,20 @@ struct SpeedCommand {
   uint8_t checksum;
 };
 
-constexpr std::array<uint8_t, 5> kOffPayload = {0x00, 0x50, 0x00, 0x00, 0x10};
-constexpr uint8_t kOffChecksum = 0xF8;
-constexpr uint8_t kOffRegister = 0x00;
+constexpr std::array<uint8_t, 5> kFanOffPayload = {0x00, 0x50, 0x00, 0x00, 0x10};
+constexpr uint8_t kFanOffChecksum = 0xF8;
+constexpr uint8_t kFanOffRegister = 0x00;
 
 constexpr SpeedCommand kSpeedCommands[] = {
     {"low", 0xE1, {0x00, 0x50, 0x10, 0x10, 0x10}, 0xF8},
     {"medium", 0xC3, {0x00, 0x50, 0x30, 0x10, 0x10}, 0xFA},
     {"boost", 0xE6, {0x00, 0x50, 0x80, 0x10, 0x10}, 0xF1},
 };
+
+constexpr std::array<uint8_t, 5> kLightOffPayload = {0x22, 0x00, 0x00, 0x00, 0x00};
+constexpr uint8_t kLightOffChecksum = 0xFC;
+constexpr std::array<uint8_t, 5> kLightOnPayload = {0x22, 0x00, 0x10, 0x00, 0x00};
+constexpr uint8_t kLightOnChecksum = 0xFD;
 
 constexpr size_t kSpeedCount = sizeof(kSpeedCommands) / sizeof(SpeedCommand);
 
@@ -43,9 +46,8 @@ std::string payload_to_string(const std::array<uint8_t, 5> &payload) {
     int written = snprintf(out, 4, "%02X ", payload[i]);
     out += written;
   }
-  if (out != buffer) {
+  if (out != buffer)
     *(out - 1) = '\0';
-  }
   return std::string(buffer);
 }
 
@@ -61,15 +63,24 @@ uint8_t twos_complement(uint8_t value) { return static_cast<uint8_t>(-static_cas
 
 }  // namespace
 
-void PanasonicWhisperGreenFan::setup() {
+void PanasonicWhisperGreenHub::set_fan(PanasonicWhisperGreenFan *fan) { this->fan_ = fan; }
+
+void PanasonicWhisperGreenHub::set_light(PanasonicWhisperGreenLight *light) {
+  this->light_ = light;
+  if (this->light_ != nullptr) {
+    this->light_->handle_remote_state(this->light_state_);
+  }
+}
+
+void PanasonicWhisperGreenHub::setup() {
   this->parser_state_ = ParserState::WAIT_STX;
   this->ascii_length_ = 0;
   this->awaiting_checksum_ = false;
   this->active_speed_index_ = 0;
-  this->last_command_millis_ = 0;
+  this->light_state_ = false;
 }
 
-void PanasonicWhisperGreenFan::loop() {
+void PanasonicWhisperGreenHub::loop() {
   while (this->available()) {
     uint8_t byte;
     if (!this->read_byte(&byte)) {
@@ -79,55 +90,66 @@ void PanasonicWhisperGreenFan::loop() {
   }
 }
 
-void PanasonicWhisperGreenFan::dump_config() {
-  ESP_LOGCONFIG(TAG, "Panasonic WhisperGreen Fan");
-  this->dump_traits_(TAG, "  ");
-  ESP_LOGCONFIG(TAG, "  Available preset commands:");
-  ESP_LOGCONFIG(TAG, "    off        -> payload %s (checksum 0x%02X)", payload_to_string(kOffPayload).c_str(),
-                kOffChecksum);
-  for (size_t i = 0; i < kSpeedCount; i++) {
-    ESP_LOGCONFIG(TAG, "    %s -> payload %s (checksum 0x%02X)", kSpeedCommands[i].label,
-                  payload_to_string(kSpeedCommands[i].payload).c_str(), kSpeedCommands[i].checksum);
+void PanasonicWhisperGreenHub::dump_config() {
+  ESP_LOGCONFIG(TAG, "Panasonic WhisperGreen Hub");
+  ESP_LOGCONFIG(TAG, "  Fan presets:");
+  ESP_LOGCONFIG(TAG, "    off        -> payload %s (checksum 0x%02X)", payload_to_string(kFanOffPayload).c_str(),
+                kFanOffChecksum);
+  for (const auto &cmd : kSpeedCommands) {
+    ESP_LOGCONFIG(TAG, "    %s -> payload %s (checksum 0x%02X)", cmd.label, payload_to_string(cmd.payload).c_str(),
+                  cmd.checksum);
   }
+  ESP_LOGCONFIG(TAG, "  Light commands:");
+  ESP_LOGCONFIG(TAG, "    off        -> payload %s (checksum 0x%02X)", payload_to_string(kLightOffPayload).c_str(),
+                kLightOffChecksum);
+  ESP_LOGCONFIG(TAG, "    on         -> payload %s (checksum 0x%02X)", payload_to_string(kLightOnPayload).c_str(),
+                kLightOnChecksum);
 }
 
-fan::FanTraits PanasonicWhisperGreenFan::get_traits() {
-  fan::FanTraits traits;
-  traits.set_oscillation(false);
-  traits.set_direction(false);
-  traits.set_speed(true);
-  traits.set_supported_speed_count(kSpeedCount);
-  return traits;
+void PanasonicWhisperGreenHub::request_fan_speed(int index) {
+  if (index < 0)
+    index = 0;
+  if (index > static_cast<int>(kSpeedCount))
+    index = static_cast<int>(kSpeedCount);
+
+  if (millis() - this->last_fan_command_millis_ < 100) {
+    ESP_LOGW(TAG, "Fan command throttled to avoid spamming the bus");
+    return;
+  }
+
+  std::array<uint8_t, 5> payload{};
+  uint8_t checksum = 0;
+  const char *label = nullptr;
+
+  if (index == 0) {
+    payload = kFanOffPayload;
+    checksum = kFanOffChecksum;
+    label = "fan-off";
+  } else {
+    const auto &cmd = kSpeedCommands[index - 1];
+    payload = cmd.payload;
+    checksum = cmd.checksum;
+    label = cmd.label;
+  }
+
+  this->send_frame(payload, checksum, label);
+  this->last_fan_command_millis_ = millis();
 }
 
-void PanasonicWhisperGreenFan::control(const fan::FanCall &call) {
-  int target_index = this->active_speed_index_;
-
-  if (call.get_state().has_value()) {
-    if (!call.get_state().value()) {
-      target_index = 0;
-    } else if (target_index == 0) {
-      target_index = 1;  // default to the first preset if only state requested
-    }
+void PanasonicWhisperGreenHub::request_light_state(bool on) {
+  if (millis() - this->last_light_command_millis_ < 100) {
+    ESP_LOGW(TAG, "Light command throttled to avoid spamming the bus");
+    return;
   }
-
-  if (call.get_speed().has_value()) {
-    int requested = call.get_speed().value();
-    requested = std::max(1, std::min(static_cast<int>(kSpeedCount), requested));
-    target_index = requested;
+  if (on) {
+    this->send_frame(kLightOnPayload, kLightOnChecksum, "light-on");
+  } else {
+    this->send_frame(kLightOffPayload, kLightOffChecksum, "light-off");
   }
-
-  if (target_index != this->active_speed_index_) {
-    this->send_command(target_index);
-    // Optimistically update; the fan should echo the register change shortly after.
-    this->update_state_from_index(target_index);
-  } else if (call.get_state().has_value()) {
-    // No change needed, but synchronize state to the requested value.
-    this->update_state_from_index(target_index);
-  }
+  this->last_light_command_millis_ = millis();
 }
 
-void PanasonicWhisperGreenFan::parse_byte(uint8_t byte) {
+void PanasonicWhisperGreenHub::parse_byte(uint8_t byte) {
   switch (this->parser_state_) {
     case ParserState::WAIT_STX:
       if (byte == 0x02) {
@@ -135,7 +157,6 @@ void PanasonicWhisperGreenFan::parse_byte(uint8_t byte) {
         this->ascii_length_ = 0;
       }
       break;
-
     case ParserState::READ_ASCII:
       if (byte == 0x03) {
         if (this->ascii_length_ == 0) {
@@ -157,7 +178,6 @@ void PanasonicWhisperGreenFan::parse_byte(uint8_t byte) {
         this->parser_state_ = ParserState::WAIT_STX;
       }
       break;
-
     case ParserState::WAIT_CHECKSUM:
       if (!this->awaiting_checksum_) {
         this->parser_state_ = ParserState::WAIT_STX;
@@ -204,7 +224,7 @@ void PanasonicWhisperGreenFan::parse_byte(uint8_t byte) {
   }
 }
 
-void PanasonicWhisperGreenFan::handle_payload(const std::array<uint8_t, 5> &payload, uint8_t checksum) {
+void PanasonicWhisperGreenHub::handle_payload(const std::array<uint8_t, 5> &payload, uint8_t checksum) {
   uint8_t sum = compute_sum(payload);
   uint8_t twos = twos_complement(sum);
   uint8_t offset = static_cast<uint8_t>(checksum - twos);
@@ -215,94 +235,140 @@ void PanasonicWhisperGreenFan::handle_payload(const std::array<uint8_t, 5> &payl
     case 0x01:
       this->handle_register_report(payload[2], payload[4]);
       break;
+    case 0x23:
+      this->handle_light_status(payload[2]);
+      break;
     case 0x33:
       this->handle_telemetry_33(payload);
-      break;
-    case 0x51:
-      this->handle_event_51(payload, checksum);
       break;
     default:
       break;
   }
 }
 
-void PanasonicWhisperGreenFan::handle_register_report(uint8_t reg, uint8_t value) {
-  ESP_LOGV(TAG, "Register report 0x%02X = 0x%02X", reg, value);
-  if (value != 0x01)
+void PanasonicWhisperGreenHub::handle_register_report(uint8_t reg, uint8_t value) {
+  if (value != 0x01 || this->fan_ == nullptr)
     return;
 
-  if (reg == kOffRegister) {
-    this->update_state_from_index(0);
+  if (reg == kFanOffRegister) {
+    this->active_speed_index_ = 0;
+    this->fan_->apply_speed_index(0);
     return;
   }
-
   for (size_t i = 0; i < kSpeedCount; i++) {
     if (kSpeedCommands[i].register_id == reg) {
-      this->update_state_from_index(static_cast<int>(i + 1));
+      this->active_speed_index_ = static_cast<int>(i + 1);
+      this->fan_->apply_speed_index(this->active_speed_index_);
       return;
     }
   }
 }
 
-void PanasonicWhisperGreenFan::handle_telemetry_33(const std::array<uint8_t, 5> &payload) {
-  this->last_speed_raw_ = payload[1];
-  ESP_LOGD(TAG, "Fan telemetry: raw speed 0x%02X flags 0x%02X", payload[1], payload[2]);
-}
-
-void PanasonicWhisperGreenFan::handle_event_51(const std::array<uint8_t, 5> &payload, uint8_t checksum) {
-  uint16_t value = static_cast<uint16_t>(payload[3] << 8) | payload[4];
-  ESP_LOGD(TAG, "Event 0x51 code=0x%02X register=0x%02X value=0x%04X checksum=0x%02X", payload[1], payload[2], value,
-           checksum);
-}
-
-void PanasonicWhisperGreenFan::update_state_from_index(int index) {
-  if (index < 0)
-    index = 0;
-  if (index > static_cast<int>(kSpeedCount))
-    index = static_cast<int>(kSpeedCount);
-
-  this->active_speed_index_ = index;
-  this->state = index != 0;
-  this->speed = index;
-  this->publish_state();
-}
-
-void PanasonicWhisperGreenFan::send_command(size_t index) {
-  if (millis() - this->last_command_millis_ < 100) {
-    ESP_LOGW(TAG, "Command throttled to avoid spamming the bus");
+void PanasonicWhisperGreenHub::handle_light_status(uint8_t value) {
+  bool on = (value != 0x00);
+  if (on == this->light_state_)
     return;
+  this->light_state_ = on;
+  if (this->light_ != nullptr) {
+    this->light_->handle_remote_state(on);
   }
+}
 
-  std::array<uint8_t, 5> payload{};
-  uint8_t checksum = 0;
-
-  if (index == 0) {
-    payload = kOffPayload;
-    checksum = kOffChecksum;
-    ESP_LOGI(TAG, "Sending OFF command");
-  } else {
-    if (index > kSpeedCount) {
-      ESP_LOGW(TAG, "Invalid speed index %u", static_cast<unsigned>(index));
-      return;
-    }
-    const auto &cmd = kSpeedCommands[index - 1];
-    payload = cmd.payload;
-    checksum = cmd.checksum;
-    ESP_LOGI(TAG, "Sending command for %s", cmd.label);
+void PanasonicWhisperGreenHub::handle_telemetry_33(const std::array<uint8_t, 5> &payload) {
+  if (this->fan_ != nullptr) {
+    this->fan_->apply_raw_speed(payload[1], payload[2]);
   }
+}
 
+void PanasonicWhisperGreenHub::send_frame(const std::array<uint8_t, 5> &payload, uint8_t checksum,
+                                          const char *label) {
   this->write_byte(0x02);
-  std::string ascii_payload;
   for (auto byte : payload) {
     char buf[3];
     snprintf(buf, sizeof(buf), "%02X", byte);
-    ascii_payload.append(buf, 2);
     this->write_array(reinterpret_cast<const uint8_t *>(buf), 2);
   }
   this->write_byte(0x03);
   this->write_byte(checksum);
-  ESP_LOGV(TAG, "TX %s | checksum=0x%02X", payload_to_string(payload).c_str(), checksum);
-  this->last_command_millis_ = millis();
+  ESP_LOGV(TAG, "TX %s | checksum=0x%02X (%s)", payload_to_string(payload).c_str(), checksum,
+           label != nullptr ? label : "n/a");
+}
+
+fan::FanTraits PanasonicWhisperGreenFan::get_traits() {
+  fan::FanTraits traits;
+  traits.set_oscillation(false);
+  traits.set_direction(false);
+  traits.set_speed(true);
+  traits.set_supported_speed_count(kSpeedCount);
+  return traits;
+}
+
+void PanasonicWhisperGreenFan::control(const fan::FanCall &call) {
+  if (this->parent_ == nullptr)
+    return;
+
+  int target_index = this->parent_->current_speed_index();
+
+  if (call.get_state().has_value()) {
+    if (!call.get_state().value()) {
+      target_index = 0;
+    } else if (target_index == 0) {
+      target_index = 1;
+    }
+  }
+
+  if (call.get_speed().has_value()) {
+    int requested = call.get_speed().value();
+    requested = std::max(1, std::min(static_cast<int>(kSpeedCount), requested));
+    target_index = requested;
+  }
+
+  this->parent_->request_fan_speed(target_index);
+}
+
+void PanasonicWhisperGreenFan::apply_speed_index(int index) {
+  index = std::max(0, std::min(static_cast<int>(kSpeedCount), index));
+  bool new_state = index != 0;
+  bool changed = (this->state != new_state) || (this->speed != index);
+  this->state = new_state;
+  this->speed = index;
+  if (changed) {
+    this->publish_state();
+  }
+}
+
+void PanasonicWhisperGreenFan::apply_raw_speed(uint8_t raw, uint8_t flags) {
+  ESP_LOGD(TAG, "Fan telemetry: raw speed 0x%02X flags 0x%02X", raw, flags);
+}
+
+light::LightTraits PanasonicWhisperGreenLight::get_traits() {
+  light::LightTraits traits;
+  traits.set_supported_color_modes({light::ColorMode::ON_OFF});
+  return traits;
+}
+
+void PanasonicWhisperGreenLight::setup_state(light::LightState *state) {
+  this->state_ = state;
+  state->current_values_as_binary(&this->current_state_);
+}
+
+void PanasonicWhisperGreenLight::write_state(light::LightState *state) {
+  bool binary{};
+  state->current_values_as_binary(&binary);
+  if (this->parent_ != nullptr) {
+    this->parent_->request_light_state(binary);
+  }
+}
+
+void PanasonicWhisperGreenLight::handle_remote_state(bool on) {
+  if (this->state_ == nullptr)
+    return;
+  if (this->current_state_ == on)
+    return;
+  this->current_state_ = on;
+  auto call = this->state_->make_call();
+  call.set_state(on);
+  call.perform();
 }
 
 }  // namespace panasonic_whispergreen

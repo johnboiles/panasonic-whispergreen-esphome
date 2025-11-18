@@ -5,6 +5,7 @@
   "requirements": [],
   "dependencies": [
     "fan",
+    "light",
     "uart"
   ],
   "codeowners": [
