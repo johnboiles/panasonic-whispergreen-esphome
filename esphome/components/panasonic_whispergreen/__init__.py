@@ -8,7 +8,7 @@ from esphome.const import CONF_ID
 CODEOWNERS = ["@johnboiles"]
 
 DEPENDENCIES = ["uart"]
-AUTO_LOAD = ["fan", "light", "binary_sensor"]
+AUTO_LOAD = ["fan", "light", "binary_sensor", "sensor"]
 
 CONF_PANASONIC_WHISPERGREEN_ID = "panasonic_whispergreen_id"
 
@@ -31,3 +31,4 @@ async def to_code(config):
     cg.add_define("USE_FAN")
     cg.add_define("USE_LIGHT")
     cg.add_define("USE_BINARY_SENSOR")
+    cg.add_define("USE_SENSOR")

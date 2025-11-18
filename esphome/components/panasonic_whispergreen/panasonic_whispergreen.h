@@ -2,8 +2,10 @@
 
 #include "esphome/components/fan/fan.h"
 #include "esphome/components/binary_sensor/binary_sensor.h"
+#include "esphome/components/binary_sensor/binary_sensor.h"
 #include "esphome/components/light/light_output.h"
 #include "esphome/components/light/light_state.h"
+#include "esphome/components/sensor/sensor.h"
 #include "esphome/components/uart/uart.h"
 #include "esphome/core/component.h"
 
@@ -27,6 +29,8 @@ class PanasonicWhisperGreenHub : public Component, public uart::UARTDevice {
   void set_fan(PanasonicWhisperGreenFan *fan);
   void set_light(PanasonicWhisperGreenLight *light);
   void set_presence_sensor(PanasonicWhisperGreenPresence *presence);
+  void set_power_sensor(sensor::Sensor *sensor);
+  void set_power_multiplier(float value) { this->power_multiplier_ = value; }
 
   void request_fan_speed(int index);
   void request_light_state(bool on);
@@ -42,6 +46,7 @@ class PanasonicWhisperGreenHub : public Component, public uart::UARTDevice {
   void handle_event_51(const std::array<uint8_t, 5> &payload, uint8_t checksum);
   void handle_light_status(uint8_t value);
   void handle_presence_report(const std::array<uint8_t, 5> &payload);
+  void handle_power_report(uint8_t raw_value);
   void send_keepalive_cycle();
   void send_frame(const std::array<uint8_t, 5> &payload, uint8_t checksum, const char *label);
   void update_state_from_index(int index);
@@ -62,12 +67,14 @@ class PanasonicWhisperGreenHub : public Component, public uart::UARTDevice {
   PanasonicWhisperGreenFan *fan_{nullptr};
   PanasonicWhisperGreenLight *light_{nullptr};
   PanasonicWhisperGreenPresence *presence_{nullptr};
+  sensor::Sensor *power_sensor_{nullptr};
   int active_speed_index_{0};
   uint8_t last_speed_raw_{0};
   uint32_t last_fan_command_millis_{0};
   uint32_t last_light_command_millis_{0};
   bool light_state_{false};
   bool presence_state_{false};
+  float power_multiplier_{1.0f};
 };
 
 class PanasonicWhisperGreenFan : public fan::Fan {

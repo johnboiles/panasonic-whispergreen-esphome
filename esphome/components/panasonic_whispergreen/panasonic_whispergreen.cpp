@@ -87,6 +87,8 @@ void PanasonicWhisperGreenHub::set_presence_sensor(PanasonicWhisperGreenPresence
   }
 }
 
+void PanasonicWhisperGreenHub::set_power_sensor(sensor::Sensor *sensor) { this->power_sensor_ = sensor; }
+
 void PanasonicWhisperGreenHub::setup() {
   this->parser_state_ = ParserState::WAIT_STX;
   this->ascii_length_ = 0;
@@ -124,6 +126,7 @@ void PanasonicWhisperGreenHub::dump_config() {
                 kLightOnChecksum);
   ESP_LOGCONFIG(TAG, "  Keepalive: [02 00 00 00 00], [50 20 00 00 00], [50 30 00 00 00] every %.1f s",
                 kKeepaliveIntervalMs / 1000.0f);
+  ESP_LOGCONFIG(TAG, "  Power multiplier: %.3f", this->power_multiplier_);
 }
 
 void PanasonicWhisperGreenHub::request_fan_speed(int index) {
@@ -258,7 +261,7 @@ void PanasonicWhisperGreenHub::handle_payload(const std::array<uint8_t, 5> &payl
     case 0x13:
       this->handle_presence_report(payload);
       break;
-    case 0x23:
+    case 0x22:
       this->handle_light_status(payload[2]);
       break;
     case 0x33:
@@ -301,10 +304,11 @@ void PanasonicWhisperGreenHub::handle_telemetry_33(const std::array<uint8_t, 5> 
   if (this->fan_ != nullptr) {
     this->fan_->apply_raw_speed(payload[1], payload[2]);
   }
+  this->handle_power_report(payload[1]);
 }
 
 void PanasonicWhisperGreenHub::handle_presence_report(const std::array<uint8_t, 5> &payload) {
-  bool present = payload[1] > payload[2];
+  bool present = (payload[1] == 0x20);
   if (present == this->presence_state_)
     return;
   this->presence_state_ = present;
@@ -313,6 +317,13 @@ void PanasonicWhisperGreenHub::handle_presence_report(const std::array<uint8_t, 
   if (this->presence_ != nullptr) {
     this->presence_->publish_state(present);
   }
+}
+
+void PanasonicWhisperGreenHub::handle_power_report(uint8_t raw_value) {
+  if (this->power_sensor_ == nullptr)
+    return;
+  const float watts = raw_value * this->power_multiplier_;
+  this->power_sensor_->publish_state(watts);
 }
 
 void PanasonicWhisperGreenHub::send_keepalive_cycle() {
