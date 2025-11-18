@@ -1,0 +1,34 @@
+esp32:
+  board: nodemcu-32s
+  framework:
+    type: arduino
+
+esphome:
+  name: whispergreen-dev
+  friendly_name: WhisperGreen Dev
+
+external_components:
+  - source:
+      type: local
+      path: ../components
+
+logger:
+  level: VERBOSE
+
+uart:
+  id: whispergreen_uart
+  baud_rate: 4800
+  data_bits: 8
+  parity: EVEN
+  stop_bits: 1
+  tx_pin:
+    number: 19
+    inverted: true
+  rx_pin:
+    number: 18
+    inverted: true
+
+fan:
+  - platform: panasonic_whispergreen
+    name: "Panasonic WhisperGreen"
+    uart_id: whispergreen_uart

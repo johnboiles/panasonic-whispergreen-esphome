@@ -1,0 +1,15 @@
+{
+  "domain": "panasonic_whispergreen",
+  "name": "Panasonic WhisperGreen Fan",
+  "documentation": "https://github.com/johnboiles/panasonic-whispergreen-uart",
+  "requirements": [],
+  "dependencies": [
+    "fan",
+    "uart"
+  ],
+  "codeowners": [
+    "@johnboiles"
+  ]
+}
+
+
