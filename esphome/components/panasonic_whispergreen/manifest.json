@@ -4,6 +4,7 @@
   "documentation": "https://github.com/johnboiles/panasonic-whispergreen-uart",
   "requirements": [],
   "dependencies": [
+    "binary_sensor",
     "fan",
     "light",
     "uart"

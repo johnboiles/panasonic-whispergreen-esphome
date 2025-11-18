@@ -80,6 +80,13 @@ void PanasonicWhisperGreenHub::set_light(PanasonicWhisperGreenLight *light) {
   }
 }
 
+void PanasonicWhisperGreenHub::set_presence_sensor(PanasonicWhisperGreenPresence *presence) {
+  this->presence_ = presence;
+  if (this->presence_ != nullptr) {
+    this->presence_->publish_state(this->presence_state_);
+  }
+}
+
 void PanasonicWhisperGreenHub::setup() {
   this->parser_state_ = ParserState::WAIT_STX;
   this->ascii_length_ = 0;
@@ -248,6 +255,9 @@ void PanasonicWhisperGreenHub::handle_payload(const std::array<uint8_t, 5> &payl
     case 0x01:
       this->handle_register_report(payload[2], payload[4]);
       break;
+    case 0x13:
+      this->handle_presence_report(payload);
+      break;
     case 0x23:
       this->handle_light_status(payload[2]);
       break;
@@ -290,6 +300,18 @@ void PanasonicWhisperGreenHub::handle_light_status(uint8_t value) {
 void PanasonicWhisperGreenHub::handle_telemetry_33(const std::array<uint8_t, 5> &payload) {
   if (this->fan_ != nullptr) {
     this->fan_->apply_raw_speed(payload[1], payload[2]);
+  }
+}
+
+void PanasonicWhisperGreenHub::handle_presence_report(const std::array<uint8_t, 5> &payload) {
+  bool present = payload[1] > payload[2];
+  if (present == this->presence_state_)
+    return;
+  this->presence_state_ = present;
+  ESP_LOGI(TAG, "Presence report: b1=0x%02X b2=0x%02X -> %s", payload[1], payload[2],
+           present ? "occupied" : "vacant");
+  if (this->presence_ != nullptr) {
+    this->presence_->publish_state(present);
   }
 }
 

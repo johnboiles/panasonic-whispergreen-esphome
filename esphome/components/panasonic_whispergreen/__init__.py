@@ -8,7 +8,7 @@ from esphome.const import CONF_ID
 CODEOWNERS = ["@johnboiles"]
 
 DEPENDENCIES = ["uart"]
-AUTO_LOAD = ["fan", "light"]
+AUTO_LOAD = ["fan", "light", "binary_sensor"]
 
 CONF_PANASONIC_WHISPERGREEN_ID = "panasonic_whispergreen_id"
 
@@ -30,3 +30,4 @@ async def to_code(config):
     await uart.register_uart_device(var, config)
     cg.add_define("USE_FAN")
     cg.add_define("USE_LIGHT")
+    cg.add_define("USE_BINARY_SENSOR")

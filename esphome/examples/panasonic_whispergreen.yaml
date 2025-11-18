@@ -41,3 +41,9 @@ light:
   - platform: panasonic_whispergreen
     name: "Panasonic WhisperGreen Light"
     panasonic_whispergreen_id: whispergreen_bus
+
+binary_sensor:
+  - platform: panasonic_whispergreen
+    name: "WhisperGreen Occupancy"
+    panasonic_whispergreen_id: whispergreen_bus
+    device_class: occupancy
