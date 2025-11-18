@@ -26,7 +26,7 @@ All packets observed so far carry exactly five payload bytes. The first byte (`B
 
 | Group | Direction      | Typical payloads (hex) | Notes |
 |-------|----------------|------------------------|-------|
-| `0x01` | fan→module | `01 00 23 00 00` | Appears every 300 ms as a heartbeat. Byte2 (`0x23`) looks like a register ID. |
+| `0x01` | fan→module | `01 00 XX 00 YY` | Register snapshots. `XX` is the register address, `YY` the value. |
 | `0x13` | fan→module | `13 10 20 00 00`, `13 20 10 00 00` | Alternates between two values once per heartbeat cycle. |
 | `0x21` / `0x23` | fan→module | `21 33 03 13 03`, `23 00 00 00 00` | Rare, observed when the user manipulates controls. |
 | `0x33` | fan→module | `33 CD 00 00 00` → `33 4D 00 00 00` | Byte1 tracks fan speed / state. It ramps down after pressing “off”. |
@@ -51,6 +51,52 @@ fan->module 51 30 82 00 10   (checksum 0xF0)
 ```
 
 The middle byte of the `0x33` packets decreases as the fan slows, while the paired `0x43` packet changes once the fan transitions to a different state. The `0x51` packets mark the user action and accompanying status.
+
+### Group `0x01`: register reports
+
+`0x01` packets always follow the pattern `01 00 <register> 00 <value>`. The register byte acts like an address; the value is usually `0x00` or `0x01`. New captures reveal at least ten addresses that flip to `0x01` in direct response to the module selecting specific presets or timer lengths.
+
+| Register | Observed behaviour | Example capture |
+|----------|-------------------|-----------------|
+| `0x23` | Baseline heartbeat, always returns to `0x00`. | Most captures |
+| `0x00` | Set when the fan is commanded to the 0 CFM preset. | `set to 0…110 cfm` |
+| `0xE1` | First non-zero preset (≈30 CFM). | `set to 0…110 cfm` |
+| `0x82` | Second preset (≈40 CFM). | `set to 0…110 cfm` |
+| `0xC3` | Third preset (≈60 CFM). | `set to 0…110 cfm` |
+| `0x64` | Fourth preset (≈70 CFM). | `set to 0…110 cfm` |
+| `0x05` | Fifth preset (≈80 CFM). | `set to 0…110 cfm` |
+| `0xA5` | Sixth preset (≈90 CFM). | `set to 0…110 cfm` |
+| `0x46` | Used when the timer buttons are pressed (20/40/60 min boost). | `20 min 40 min 60 min on` |
+| `0xE6` | High-speed / boost preset and default at power-up. | `boost 20min`, `plug in power on` |
+
+Registers generally flip to `0x01` shortly after a `module->fan` command, then fall back to `0x00` when the next preset is selected.
+
+### Group `0x33`/`0x43`: telemetry details
+
+The second byte of `0x33` remains the best real-time indicator of fan output. Two additional observations from the new captures:
+
+- The third byte toggles between `0x00` and `0x10`. A non-zero value appears whenever the fan is executing a timed boost (`20 min 40 min 60 min on`) or during preset sweeps, suggesting flag bits for control mode.
+- The paired `0x43` packet shares the same cadence and mirrors large transitions (e.g. when `0x33` jumps from `0xDD` to `0x0E`, `0x43` moves from `0x32` to `0x42`).
+
+### Group `0x51`: event payloads
+
+Event packets fall into two sub-types:
+
+- `51 20 <register> <hi> <lo>` — emitted immediately after the module transmits a `00 50 …` command. The `<hi><lo>` field is binary-coded decimal (BCD). Examples: `0x0020` after selecting the 20 CFM minimum, `0x0080` after triggering the boost preset.
+- `51 30 <register> <hi> <lo>` — confirmation/status packets. `0x30` events referencing register `0x82` with data `0x0010` appear during occupancy transitions, while register `0x46` with data `0x0070` records a 70-minute timer selection (BCD `0x70` → decimal 70).
+
+### Module commands (`module->fan` group `0x00`)
+
+The Wi-Fi module drives the fan by sending `00 50 xx 10 10` (or `00 50 00 00 10`) packets in sequence. The third byte `xx` increases by `0x10` with each higher preset:
+
+```
+00 50 00 00 10  -> 0 CFM preset (register 0x00 set)
+00 50 10 10 10  -> ~40 CFM preset (register 0x82 set)
+00 50 70 10 10  -> Timer/boost mode (register 0x46 set)
+00 50 80 10 10  -> High-speed/boost preset (register 0xE6 set)
+```
+
+Each command is followed by a pair of `51` events (`0x20` then `0x30`) and the corresponding `0x01` register flip to `0x01`.
 
 ## Checksum behaviour
 
