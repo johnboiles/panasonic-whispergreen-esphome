@@ -37,6 +37,14 @@ constexpr uint8_t kLightOffChecksum = 0xFC;
 constexpr std::array<uint8_t, 5> kLightOnPayload = {0x22, 0x00, 0x10, 0x00, 0x00};
 constexpr uint8_t kLightOnChecksum = 0xFD;
 
+constexpr std::array<uint8_t, 5> kKeepalivePingPayload = {0x02, 0x00, 0x00, 0x00, 0x00};
+constexpr uint8_t kKeepalivePingChecksum = 0xFE;
+constexpr std::array<uint8_t, 5> kKeepaliveStatus20Payload = {0x50, 0x20, 0x00, 0x00, 0x00};
+constexpr uint8_t kKeepaliveStatus20Checksum = 0xFB;
+constexpr std::array<uint8_t, 5> kKeepaliveStatus30Payload = {0x50, 0x30, 0x00, 0x00, 0x00};
+constexpr uint8_t kKeepaliveStatus30Checksum = 0xFA;
+constexpr uint32_t kKeepaliveIntervalMs = 10'000;
+
 constexpr size_t kSpeedCount = sizeof(kSpeedCommands) / sizeof(SpeedCommand);
 
 std::string payload_to_string(const std::array<uint8_t, 5> &payload) {
@@ -78,6 +86,9 @@ void PanasonicWhisperGreenHub::setup() {
   this->awaiting_checksum_ = false;
   this->active_speed_index_ = 0;
   this->light_state_ = false;
+
+  this->set_timeout("keepalive_init", 2000, [this]() { this->send_keepalive_cycle(); });
+  this->set_interval("keepalive", kKeepaliveIntervalMs, [this]() { this->send_keepalive_cycle(); });
 }
 
 void PanasonicWhisperGreenHub::loop() {
@@ -104,6 +115,8 @@ void PanasonicWhisperGreenHub::dump_config() {
                 kLightOffChecksum);
   ESP_LOGCONFIG(TAG, "    on         -> payload %s (checksum 0x%02X)", payload_to_string(kLightOnPayload).c_str(),
                 kLightOnChecksum);
+  ESP_LOGCONFIG(TAG, "  Keepalive: [02 00 00 00 00], [50 20 00 00 00], [50 30 00 00 00] every %.1f s",
+                kKeepaliveIntervalMs / 1000.0f);
 }
 
 void PanasonicWhisperGreenHub::request_fan_speed(int index) {
@@ -278,6 +291,13 @@ void PanasonicWhisperGreenHub::handle_telemetry_33(const std::array<uint8_t, 5> 
   if (this->fan_ != nullptr) {
     this->fan_->apply_raw_speed(payload[1], payload[2]);
   }
+}
+
+void PanasonicWhisperGreenHub::send_keepalive_cycle() {
+  ESP_LOGV(TAG, "Sending keepalive sequence");
+  this->send_frame(kKeepalivePingPayload, kKeepalivePingChecksum, "keepalive-ping");
+  this->send_frame(kKeepaliveStatus20Payload, kKeepaliveStatus20Checksum, "keepalive-status-20");
+  this->send_frame(kKeepaliveStatus30Payload, kKeepaliveStatus30Checksum, "keepalive-status-30");
 }
 
 void PanasonicWhisperGreenHub::send_frame(const std::array<uint8_t, 5> &payload, uint8_t checksum,

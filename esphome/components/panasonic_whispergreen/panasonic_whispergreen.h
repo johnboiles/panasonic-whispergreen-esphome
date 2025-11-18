@@ -38,6 +38,7 @@ class PanasonicWhisperGreenHub : public Component, public uart::UARTDevice {
   void handle_telemetry_33(const std::array<uint8_t, 5> &payload);
   void handle_event_51(const std::array<uint8_t, 5> &payload, uint8_t checksum);
   void handle_light_status(uint8_t value);
+  void send_keepalive_cycle();
   void send_frame(const std::array<uint8_t, 5> &payload, uint8_t checksum, const char *label);
   void update_state_from_index(int index);
 
