@@ -54,3 +54,7 @@ sensor:
     panasonic_whispergreen_id: whispergreen_bus
     power_multiplier: 0.04
     power_offset: 4.0
+  - platform: panasonic_whispergreen
+    name: "WhisperGreen Speed"
+    panasonic_whispergreen_id: whispergreen_bus
+    kind: speed

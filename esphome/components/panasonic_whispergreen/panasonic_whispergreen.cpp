@@ -101,12 +101,20 @@ void PanasonicWhisperGreenHub::set_presence_sensor(PanasonicWhisperGreenPresence
 
 void PanasonicWhisperGreenHub::set_power_sensor(sensor::Sensor *sensor) { this->power_sensor_ = sensor; }
 
+void PanasonicWhisperGreenHub::set_speed_sensor(sensor::Sensor *sensor) {
+  this->speed_sensor_ = sensor;
+  if (this->speed_sensor_ != nullptr && this->speed_valid_) {
+    this->speed_sensor_->publish_state(static_cast<float>(this->last_speed_value_));
+  }
+}
+
 void PanasonicWhisperGreenHub::setup() {
   this->parser_state_ = ParserState::WAIT_STX;
   this->ascii_length_ = 0;
   this->awaiting_checksum_ = false;
   this->active_speed_index_ = 0;
   this->light_state_ = false;
+  this->speed_valid_ = false;
 
   this->set_timeout("keepalive_init", 2000, [this]() { this->send_keepalive_cycle(); });
   this->set_interval("keepalive", kKeepaliveIntervalMs, [this]() { this->send_keepalive_cycle(); });
@@ -327,6 +335,12 @@ void PanasonicWhisperGreenHub::handle_light_status(uint8_t value) {
 void PanasonicWhisperGreenHub::handle_telemetry_33(const std::array<uint8_t, 5> &payload) {
   if (this->fan_ != nullptr) {
     this->fan_->apply_raw_speed(payload[1], payload[2]);
+  }
+  const uint16_t speed_value = static_cast<uint16_t>(((payload[2] & 0x0F) << 8) | payload[1]);
+  this->last_speed_value_ = speed_value;
+  this->speed_valid_ = true;
+  if (this->speed_sensor_ != nullptr) {
+    this->speed_sensor_->publish_state(static_cast<float>(speed_value));
   }
 }
 

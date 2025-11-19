@@ -30,6 +30,7 @@ class PanasonicWhisperGreenHub : public Component, public uart::UARTDevice {
   void set_light(PanasonicWhisperGreenLight *light);
   void set_presence_sensor(PanasonicWhisperGreenPresence *presence);
   void set_power_sensor(sensor::Sensor *sensor);
+  void set_speed_sensor(sensor::Sensor *sensor);
   void set_power_multiplier(float value) { this->power_multiplier_ = value; }
   void set_power_offset(float value) { this->power_offset_ = value; }
 
@@ -70,6 +71,7 @@ class PanasonicWhisperGreenHub : public Component, public uart::UARTDevice {
   PanasonicWhisperGreenLight *light_{nullptr};
   PanasonicWhisperGreenPresence *presence_{nullptr};
   sensor::Sensor *power_sensor_{nullptr};
+  sensor::Sensor *speed_sensor_{nullptr};
   int active_speed_index_{0};
   uint8_t last_speed_raw_{0};
   uint32_t last_fan_command_millis_{0};
@@ -78,6 +80,8 @@ class PanasonicWhisperGreenHub : public Component, public uart::UARTDevice {
   bool presence_state_{false};
   float power_multiplier_{0.04f};
   float power_offset_{0.0f};
+  uint16_t last_speed_value_{0};
+  bool speed_valid_{false};
 };
 
 class PanasonicWhisperGreenFan : public fan::Fan {

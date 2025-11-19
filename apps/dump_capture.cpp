@@ -66,9 +66,11 @@ int main(int argc, char** argv) {
             std::cout << std::fixed << std::setprecision(6)
                       << "[" << relative << "s] "
                       << std::setw(12) << std::left << direction_to_string(frame.direction)
-                      << " "
-                      << frame.packet.ascii
-                      << " | bytes: " << frame.packet.payload_hex()
+                      << " ascii=" << frame.packet.ascii
+                      << " | ascii_spaced=" << frame.packet.ascii_with_spaces()
+                      << " | raw_hex=" << frame.packet.original_payload_hex()
+                      << " | bytes=" << frame.packet.payload_hex()
+                      << " | checksum_raw=" << byte_to_string(frame.packet.checksum_original)
                       << " | checksum=" << byte_to_string(frame.packet.checksum)
                       << " | offset=" << byte_to_string(frame.packet.checksum_offset())
                       << " | " << interpretation.summary

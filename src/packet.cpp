@@ -31,11 +31,14 @@ Packet make_packet_from_ascii(const std::string& ascii, uint8_t checksum) {
     Packet packet;
     packet.ascii = ascii;
     packet.payload.reserve(ascii.size() / 2);
+    packet.original_payload.reserve(ascii.size() / 2);
     for (std::size_t i = 0; i < ascii.size(); i += 2) {
         uint8_t low = hex_digit_value(ascii[i]);
         uint8_t high = hex_digit_value(ascii[i + 1]);
+        packet.original_payload.push_back(static_cast<uint8_t>((low << 4) | high));
         packet.payload.push_back(static_cast<uint8_t>((high << 4) | low));
     }
+    packet.checksum_original = checksum;
     packet.checksum = static_cast<uint8_t>(((checksum & 0x0F) << 4) | ((checksum & 0xF0) >> 4));
     return packet;
 }
@@ -66,6 +69,30 @@ std::string Packet::payload_hex() const {
             << std::hex << static_cast<int>(payload[i]);
     }
     return oss.str();
+}
+
+std::string Packet::original_payload_hex() const {
+    std::ostringstream oss;
+    for (std::size_t i = 0; i < original_payload.size(); ++i) {
+        if (i != 0) {
+            oss << ' ';
+        }
+        oss << std::uppercase << std::setfill('0') << std::setw(2)
+            << std::hex << static_cast<int>(original_payload[i]);
+    }
+    return oss.str();
+}
+
+std::string Packet::ascii_with_spaces() const {
+    std::string result;
+    result.reserve(ascii.size() + ascii.size() / 2);
+    for (std::size_t i = 0; i < ascii.size(); ++i) {
+        if (i != 0 && i % 2 == 0) {
+            result.push_back(' ');
+        }
+        result.push_back(ascii[i]);
+    }
+    return result;
 }
 
 }  // namespace whispergreen
