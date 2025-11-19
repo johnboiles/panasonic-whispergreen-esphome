@@ -30,13 +30,13 @@ Packet make_packet_from_ascii(const std::string& ascii, uint8_t checksum) {
     }
     Packet packet;
     packet.ascii = ascii;
-    packet.checksum = checksum;
     packet.payload.reserve(ascii.size() / 2);
     for (std::size_t i = 0; i < ascii.size(); i += 2) {
-        uint8_t hi = hex_digit_value(ascii[i]);
-        uint8_t lo = hex_digit_value(ascii[i + 1]);
-        packet.payload.push_back(static_cast<uint8_t>((hi << 4) | lo));
+        uint8_t low = hex_digit_value(ascii[i]);
+        uint8_t high = hex_digit_value(ascii[i + 1]);
+        packet.payload.push_back(static_cast<uint8_t>((high << 4) | low));
     }
+    packet.checksum = static_cast<uint8_t>(((checksum & 0x0F) << 4) | ((checksum & 0xF0) >> 4));
     return packet;
 }
 

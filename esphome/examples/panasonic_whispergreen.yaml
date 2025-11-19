@@ -52,4 +52,5 @@ sensor:
   - platform: panasonic_whispergreen
     name: "WhisperGreen Power"
     panasonic_whispergreen_id: whispergreen_bus
-    power_multiplier: 1.0
+    power_multiplier: 0.04
+    power_offset: 4.0

@@ -6,6 +6,8 @@
 #include <array>
 #include <cctype>
 #include <cstdio>
+#include <iomanip>
+#include <sstream>
 #include <string>
 
 namespace esphome {
@@ -22,41 +24,51 @@ struct SpeedCommand {
   uint8_t checksum;
 };
 
-constexpr std::array<uint8_t, 5> kFanOffPayload = {0x00, 0x50, 0x00, 0x00, 0x10};
-constexpr uint8_t kFanOffChecksum = 0xF8;
+constexpr std::array<uint8_t, 5> kFanOffPayload = {0x00, 0x05, 0x00, 0x00, 0x01};
+constexpr uint8_t kFanOffChecksum = 0x8F;
 constexpr uint8_t kFanOffRegister = 0x00;
+constexpr uint8_t kRegisterActiveValue = 0x10;
 
 constexpr SpeedCommand kSpeedCommands[] = {
-    {"low", 0xE1, {0x00, 0x50, 0x10, 0x10, 0x10}, 0xF8},
-    {"medium", 0xC3, {0x00, 0x50, 0x30, 0x10, 0x10}, 0xFA},
-    {"boost", 0xE6, {0x00, 0x50, 0x80, 0x10, 0x10}, 0xF1},
+    {"low", 0x1E, {0x00, 0x05, 0x01, 0x01, 0x01}, 0x8F},
+    {"medium", 0x3C, {0x00, 0x05, 0x03, 0x01, 0x01}, 0xAF},
+    {"boost", 0x6E, {0x00, 0x05, 0x08, 0x01, 0x01}, 0x1F},
 };
 
 constexpr std::array<uint8_t, 5> kLightOffPayload = {0x22, 0x00, 0x00, 0x00, 0x00};
-constexpr uint8_t kLightOffChecksum = 0xFC;
-constexpr std::array<uint8_t, 5> kLightOnPayload = {0x22, 0x00, 0x10, 0x00, 0x00};
-constexpr uint8_t kLightOnChecksum = 0xFD;
+constexpr uint8_t kLightOffChecksum = 0xCF;
+constexpr std::array<uint8_t, 5> kLightOnPayload = {0x22, 0x00, 0x01, 0x00, 0x00};
+constexpr uint8_t kLightOnChecksum = 0xDF;
 
-constexpr std::array<uint8_t, 5> kKeepalivePingPayload = {0x02, 0x00, 0x00, 0x00, 0x00};
-constexpr uint8_t kKeepalivePingChecksum = 0xFE;
-constexpr std::array<uint8_t, 5> kKeepaliveStatus20Payload = {0x50, 0x20, 0x00, 0x00, 0x00};
-constexpr uint8_t kKeepaliveStatus20Checksum = 0xFB;
-constexpr std::array<uint8_t, 5> kKeepaliveStatus30Payload = {0x50, 0x30, 0x00, 0x00, 0x00};
-constexpr uint8_t kKeepaliveStatus30Checksum = 0xFA;
+constexpr std::array<uint8_t, 5> kKeepalivePingPayload = {0x20, 0x00, 0x00, 0x00, 0x00};
+constexpr uint8_t kKeepalivePingChecksum = 0xEF;
+constexpr std::array<uint8_t, 5> kKeepaliveStatus20Payload = {0x05, 0x02, 0x00, 0x00, 0x00};
+constexpr uint8_t kKeepaliveStatus20Checksum = 0xBF;
+constexpr std::array<uint8_t, 5> kKeepaliveStatus30Payload = {0x05, 0x03, 0x00, 0x00, 0x00};
+constexpr uint8_t kKeepaliveStatus30Checksum = 0xAF;
 constexpr uint32_t kKeepaliveIntervalMs = 10'000;
 
 constexpr size_t kSpeedCount = sizeof(kSpeedCommands) / sizeof(SpeedCommand);
 
+constexpr uint8_t kGroupRegisterReport = 0x10;
+constexpr uint8_t kGroupPresence = 0x31;
+constexpr uint8_t kGroupLightStatus = 0x22;
+constexpr uint8_t kGroupFanTelemetry = 0x33;
+constexpr uint8_t kGroupPowerTelemetry = 0x34;
+constexpr uint8_t kGroupEventReport = 0x15;
+
+constexpr uint8_t kPresenceVacantValue = 0x01;
+constexpr uint8_t kPresenceOccupiedValue = 0x02;
+
 std::string payload_to_string(const std::array<uint8_t, 5> &payload) {
-  char buffer[3 * payload.size()]{};
-  char *out = buffer;
+  std::ostringstream oss;
   for (size_t i = 0; i < payload.size(); i++) {
-    int written = snprintf(out, 4, "%02X ", payload[i]);
-    out += written;
+    if (i != 0)
+      oss << ' ';
+    oss << std::uppercase << std::hex << std::setw(2) << std::setfill('0')
+        << static_cast<int>(payload[i]);
   }
-  if (out != buffer)
-    *(out - 1) = '\0';
-  return std::string(buffer);
+  return oss.str();
 }
 
 uint8_t compute_sum(const std::array<uint8_t, 5> &payload) {
@@ -124,9 +136,13 @@ void PanasonicWhisperGreenHub::dump_config() {
                 kLightOffChecksum);
   ESP_LOGCONFIG(TAG, "    on         -> payload %s (checksum 0x%02X)", payload_to_string(kLightOnPayload).c_str(),
                 kLightOnChecksum);
-  ESP_LOGCONFIG(TAG, "  Keepalive: [02 00 00 00 00], [50 20 00 00 00], [50 30 00 00 00] every %.1f s",
+  ESP_LOGCONFIG(TAG, "  Keepalive: %s, %s, %s every %.1f s",
+                payload_to_string(kKeepalivePingPayload).c_str(),
+                payload_to_string(kKeepaliveStatus20Payload).c_str(),
+                payload_to_string(kKeepaliveStatus30Payload).c_str(),
                 kKeepaliveIntervalMs / 1000.0f);
   ESP_LOGCONFIG(TAG, "  Power multiplier: %.3f", this->power_multiplier_);
+  ESP_LOGCONFIG(TAG, "  Power offset: %.3f W", this->power_offset_);
 }
 
 void PanasonicWhisperGreenHub::request_fan_speed(int index) {
@@ -212,35 +228,37 @@ void PanasonicWhisperGreenHub::parse_byte(uint8_t byte) {
         this->parser_state_ = ParserState::WAIT_STX;
         break;
       }
-      {
-        std::array<uint8_t, 5> payload{};
-        bool valid = true;
-        for (size_t i = 0; i < payload.size(); i++) {
-          char hi = this->ascii_buffer_[i * 2];
-          char lo = this->ascii_buffer_[i * 2 + 1];
-          auto convert = [](char c) -> int {
-            if (c >= '0' && c <= '9')
-              return c - '0';
-            if (c >= 'A' && c <= 'F')
-              return c - 'A' + 10;
-            if (c >= 'a' && c <= 'f')
-              return c - 'a' + 10;
-            return -1;
-          };
-          int hi_val = convert(hi);
-          int lo_val = convert(lo);
-          if (hi_val < 0 || lo_val < 0) {
-            valid = false;
-            break;
-          }
-          payload[i] = static_cast<uint8_t>((hi_val << 4) | lo_val);
-        }
-        if (valid) {
-          this->handle_payload(payload, byte);
-        } else {
-          ESP_LOGW(TAG, "Failed to parse payload hex string");
-        }
-      }
+            {
+              std::array<uint8_t, 5> payload{};
+              bool valid = true;
+              for (size_t i = 0; i < payload.size(); i++) {
+                char lo = this->ascii_buffer_[i * 2];
+                char hi = this->ascii_buffer_[i * 2 + 1];
+                auto convert = [](char c) -> int {
+                  if (c >= '0' && c <= '9')
+                    return c - '0';
+                  if (c >= 'A' && c <= 'F')
+                    return c - 'A' + 10;
+                  if (c >= 'a' && c <= 'f')
+                    return c - 'a' + 10;
+                  return -1;
+                };
+                int lo_val = convert(lo);
+                int hi_val = convert(hi);
+                if (hi_val < 0 || lo_val < 0) {
+                  valid = false;
+                  break;
+                }
+                payload[i] = static_cast<uint8_t>((hi_val << 4) | lo_val);
+              }
+              if (valid) {
+                const uint8_t checksum_converted =
+                    static_cast<uint8_t>(((byte & 0x0F) << 4) | ((byte & 0xF0) >> 4));
+                this->handle_payload(payload, checksum_converted);
+              } else {
+                ESP_LOGW(TAG, "Failed to parse payload hex string");
+              }
+            }
       this->parser_state_ = ParserState::WAIT_STX;
       this->ascii_length_ = 0;
       break;
@@ -255,17 +273,23 @@ void PanasonicWhisperGreenHub::handle_payload(const std::array<uint8_t, 5> &payl
   ESP_LOGV(TAG, "RX %s | checksum=0x%02X offset=0x%02X", payload_to_string(payload).c_str(), checksum, offset);
 
   switch (payload[0]) {
-    case 0x01:
+    case kGroupRegisterReport:
       this->handle_register_report(payload[2], payload[4]);
       break;
-    case 0x13:
+    case kGroupPresence:
       this->handle_presence_report(payload);
       break;
-    case 0x22:
+    case kGroupLightStatus:
       this->handle_light_status(payload[2]);
       break;
-    case 0x33:
+    case kGroupFanTelemetry:
       this->handle_telemetry_33(payload);
+      break;
+    case kGroupPowerTelemetry:
+      this->handle_telemetry_43(payload);
+      break;
+    case kGroupEventReport:
+      this->handle_event_15(payload, checksum);
       break;
     default:
       break;
@@ -273,7 +297,7 @@ void PanasonicWhisperGreenHub::handle_payload(const std::array<uint8_t, 5> &payl
 }
 
 void PanasonicWhisperGreenHub::handle_register_report(uint8_t reg, uint8_t value) {
-  if (value != 0x01 || this->fan_ == nullptr)
+  if (value != kRegisterActiveValue || this->fan_ == nullptr)
     return;
 
   if (reg == kFanOffRegister) {
@@ -304,11 +328,20 @@ void PanasonicWhisperGreenHub::handle_telemetry_33(const std::array<uint8_t, 5> 
   if (this->fan_ != nullptr) {
     this->fan_->apply_raw_speed(payload[1], payload[2]);
   }
-  this->handle_power_report(payload[1]);
+}
+
+void PanasonicWhisperGreenHub::handle_telemetry_43(const std::array<uint8_t, 5> &payload) {
+  this->handle_power_report(payload);
+}
+
+void PanasonicWhisperGreenHub::handle_event_15(const std::array<uint8_t, 5> &payload, uint8_t checksum) {
+  const uint16_t data_field = static_cast<uint16_t>((payload[3] << 8) | payload[4]);
+  ESP_LOGD(TAG, "Event %s code=0x%02X param=0x%02X data=0x%04X checksum=0x%02X",
+           payload_to_string(payload).c_str(), payload[1], payload[2], data_field, checksum);
 }
 
 void PanasonicWhisperGreenHub::handle_presence_report(const std::array<uint8_t, 5> &payload) {
-  bool present = (payload[1] == 0x20);
+  bool present = (payload[1] == kPresenceOccupiedValue);
   if (present == this->presence_state_)
     return;
   this->presence_state_ = present;
@@ -319,10 +352,12 @@ void PanasonicWhisperGreenHub::handle_presence_report(const std::array<uint8_t, 
   }
 }
 
-void PanasonicWhisperGreenHub::handle_power_report(uint8_t raw_value) {
+void PanasonicWhisperGreenHub::handle_power_report(const std::array<uint8_t, 5> &payload) {
   if (this->power_sensor_ == nullptr)
     return;
-  const float watts = raw_value * this->power_multiplier_;
+  const uint8_t flags = payload[2];
+  const uint16_t mantissa = static_cast<uint16_t>(((flags & 0x0F) << 8) | payload[1]);
+  const float watts = static_cast<float>(mantissa) * this->power_multiplier_ + this->power_offset_;
   this->power_sensor_->publish_state(watts);
 }
 
@@ -335,14 +370,19 @@ void PanasonicWhisperGreenHub::send_keepalive_cycle() {
 
 void PanasonicWhisperGreenHub::send_frame(const std::array<uint8_t, 5> &payload, uint8_t checksum,
                                           const char *label) {
+  auto nibble_to_hex = [](uint8_t nibble) -> char {
+    nibble &= 0x0F;
+    return static_cast<char>(nibble < 10 ? ('0' + nibble) : ('A' + (nibble - 10)));
+  };
+
   this->write_byte(0x02);
   for (auto byte : payload) {
-    char buf[3];
-    snprintf(buf, sizeof(buf), "%02X", byte);
-    this->write_array(reinterpret_cast<const uint8_t *>(buf), 2);
+    char chars[2] = {nibble_to_hex(byte & 0x0F), nibble_to_hex((byte >> 4) & 0x0F)};
+    this->write_array(reinterpret_cast<const uint8_t *>(chars), 2);
   }
   this->write_byte(0x03);
-  this->write_byte(checksum);
+  uint8_t checksum_raw = static_cast<uint8_t>(((checksum & 0x0F) << 4) | ((checksum & 0xF0) >> 4));
+  this->write_byte(checksum_raw);
   ESP_LOGV(TAG, "TX %s | checksum=0x%02X (%s)", payload_to_string(payload).c_str(), checksum,
            label != nullptr ? label : "n/a");
 }
